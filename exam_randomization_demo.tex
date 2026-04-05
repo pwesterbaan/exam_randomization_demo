@@ -1,0 +1,46 @@
+\documentclass[answers]{exam}
+\input{customPreamble}
+\newcommand{\version}{A}
+\input{exam_randomization}
+
+\begin{document}
+  \begin{center}
+    \Huge Version \version
+  \end{center}
+    \begin{questions}
+    \question Find the derivatives of the following functions using any valid differentiation rule.
+      \begin{parts}
+        \ifprintanswers\else\renewcommand{\ansBoxHeight}{15mm}\fi%
+        \renewcommand{\ansBoxWidth}{90mm}
+        \part
+          \randInts*[nz]{a,b,c,d,e}
+          $f(x)=\printCoeff*[signs]{\a} x^4 \printCoeff[signs]{\b}x^3 \printCoeff[signs]{\c}x \printCoeff[signs]{\d}x^{-1}$
+%
+          \ansBox{$f'(x)=$ \fillin[\ensuremath{\printCoeff*[signs]{4*\a} x^3 \printCoeff[signs]{3*\b}x^2 \printCoeff{\c} \printCoeff[signs]{-\d}x^{-2}}]}%
+
+        \part
+          \randInts*[nz]{a,b,c,d}
+          $g(x)=\parens{\printCoeff*[signs]{\a}x^2 \printCoeff[signs]{\b}x \printCoeff{\c}}^{\printCoeff*{\d}}$
+
+          \ansBox{$g'(x)=$ \fillin[\ensuremath{\printCoeff*{\d}\parens{\printCoeff*[signs]{\a}x^2 \printCoeff[signs]{\b}x \printCoeff{\c}}^{\printCoeff*{\d-1}}\parens{\printCoeff*[signs]{2*\a}x \printCoeff{\b}}}]}%
+
+        \part
+          \randInts*[nz]{a,b}
+          $h(x)=\parens{x^2 \printCoeff[signs]{\a}x \printCoeff{\b}}\sqrt{x}$
+
+          \ansBox{$h'(x)=$ \fillin[\ensuremath{\displaystyle\parens{2x \printCoeff{\a}}\sqrt{x}+\frac{x^2 \printCoeff[signs]{\a}x \printCoeff{\b}}{2\sqrt{x}}}]}%
+
+        \part
+          \randInts*[nz]{a,b,c,d}
+          $j(x)=\parens{\printCoeff*[signs]{\a}x \printCoeff{\b}}\sqrt{\printCoeff*[signs]{\c} \printCoeff[signs]{\d}x}$
+
+          \ansBox{$j'(x)=$ \fillin[\ensuremath{\displaystyle\printCoeff*[signs]{\a}\sqrt{\printCoeff*[signs]{\c} \printCoeff[signs]{\d}x} \printCoeff[signs]{\d}\, \frac{\printCoeff*[signs]{\a}x \printCoeff{\b}}{2\sqrt{\printCoeff*[signs]{\c} \printCoeff[signs]{\d}x}}}]}%
+
+        \part
+          \randInts*<2>(8){a,b,c,d,e}
+          $k(x)=\printCoeff*[signs]{\a}x^{\printCoeff*{\b}}\, \parens{\printCoeff*[signs]{\c}x \printCoeff[signs]{\d}}^{\printCoeff*{\e}}$
+
+          \ansBox{$k'(x)=$ \fillin[\ensuremath{\printCoeff*[signs]{\b*\a}x^{\printCoeff*{\b-1}}\, \parens{\printCoeff*[signs]{\c}x \printCoeff[signs]{\d}}^{\printCoeff*{\e}} + \printCoeff*[signs]{\a}x^{\printCoeff*{\b}}\cdot \printCoeff*[signs]{\e}\parens{\printCoeff*[signs]{\c}x \printCoeff[signs]{\d}}^{\printCoeff*{\e-1}}\cdot \printCoeff*{\c}}]}%
+      \end{parts}
+  \end{questions}
+\end{document}

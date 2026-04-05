@@ -1,0 +1,604 @@
+%% Exam randomization
+% Examples in RandIntTest.tex
+\usepackage{tikz,pgf}
+\usepackage{etoolbox,xparse}
+\usetikzlibrary{math}
+\usepackage{xintfrac,xintexpr}
+
+% MS Co-Pilot and Github Co-Pilot were used to help generate this code.
+
+\newcommand{\randIntLower}{1}   %Lower bound on rand ints
+\newcommand{\randIntUpper}{5}   %Upper bound on rand ints
+\newcommand{\numDecPlaces}{4}   %number of decimal places to print
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% TODO Move into math121_sp26_exam01_ch1_KEY.tex only?
+% Resample random numbers #1 and #2 until distinct
+\newcommand*{\resampleUntilnzSum}[2]{%
+  \pgfmathtruncatemacro{\again}{#1+#2==0}%   test if #1+#2==0
+  \whiledo{\again=1}{%
+    \randInts[nz]{#1,#2}% re-gen #1 and #2
+    \pgfmathtruncatemacro{\again}{#1+#2==0}% test if #1+#2==0
+  }%
+}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%  \newcommand{\defVar}[2]{%
+% %TODO switch to expl3 version after math 121 exam 2 completed
+%    \pgfmathparse{#2}%
+%    \pgfmathsetmacro{#1}{\pgfmathresult}%
+% }
+
+\ExplSyntaxOn
+\NewDocumentCommand \defVar { m m }{
+ \fp_set:Nn #1 { \fp_eval:n { #2 }}
+}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% Print negative numbers inside parenthesis
+\NewDocumentCommand \printWithParens { m }{
+  \fp_compare:nNnTF {#1} < {0}{
+    \ensuremath{(#1)}
+  }{
+    \ensuremath{#1}
+  }
+}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% approximate probabilities calculated using the Normal distribution
+%https://tex.stackexchange.com/a/759031/190910
+\xintdeffloatfunc snapprox(x,h) = 1 - 0.5 * h * exp(
+  -0.5*x^2 -1.26551223
+  +1.00002368*h    +0.37409196*h^2
+  +0.09678418*h^3 -0.18628806*h^4
+  +0.27886807*h^5 -1.13520398*h^6
+  +1.48851587*h^7 -0.82215223*h^8
+  +0.17087277*h^9);
+
+\xintNewFloatExpr{\sn}[1]{ snapprox(#1, 1/(1+0.25*sqrt(2)*#1))}
+
+\ExplSyntaxOn
+\NewDocumentCommand{\SN}{m}{
+  \fp_compare:nNnTF { #1 }<{ 0 }{
+    \fp_eval:n { 1-\sn{ \fp_abs:n {#1} } }
+  }{
+    \fp_eval:n { \sn{#1} }
+  }
+}
+
+\NewDocumentCommand \pnorm { D<>{0} D(){1} o m D<>{}}{
+  %\pnorm<mean>(stdev)[lb]{ub}<string formatting>
+
+  % Check if lower bound is defined
+  \IfNoValueTF{#3} {
+    \fp_format:nn { \fp_eval:n { \SN{ \fp_eval:n {(#4-#1)/#2} } }}{#5}
+  }{
+    \fp_format:nn { \fp_eval:n { \SN{ \fp_eval:n {(#4-#1)/#2} }-\SN{ \fp_eval:n {(#3-#1)/#2} } } }{#5}
+  }
+}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%Claude Code was used to help generate the \randInts macro
+
+\int_new:N \l__lower_bnd
+\int_new:N \l__upper_bnd
+\int_new:N \l__pool_size_int
+\tl_new:N  \l__my_pick_tl
+\bool_new:N \l__pick_found_bool
+
+\msg_new:nnn { randInts } { too-many }
+  { \randInts*:~only~#1~value(s)~available~in~[#3]~but~#2~requested. }
+
+\NewDocumentCommand \randInts { s o D<>{\randIntLower} D(){\randIntUpper} m O{1} D<>{} }{
+  % \randInts[nz?]<min>(max){name1,name2,...}[t]
+  % - [nz]: produce pm(magnitude), where magnitude in [min,max]
+  % - <min> and (max) are *separate* optional delimited args; defaults are 1 and 5
+  % - clist of names; defines \name globally to the drawn integer
+  % - optional randInt multiplier t (defaults to 1)
+  % - optional clist of values to skip
+
+  %set the upper and lower bounds for the random integers
+  \int_set:Nn \l__lower_bnd { \int_min:nn {#3}{#4} }
+  \int_set:Nn \l__upper_bnd { \int_max:nn {#3}{#4} }
+
+  %build a sequence of "used integers"
+  %starting with the values to avoid in #7
+  \seq_clear_new:N \l__used_seq
+  \clist_map_inline:nn {#7}{
+    \tl_if_eq:nnTF {#2}{nz}{
+      % nz pool: ±[lower..upper], so check |value| is in range
+      \int_compare:nNnTF { \int_abs:n {##1} } < { \l__lower_bnd }{
+        % out of range low - skip
+        }{
+          \int_compare:nNnTF { \int_abs:n {##1} } > { \l__upper_bnd }{
+            % out of range high - skip
+          }{
+            \seq_put_right:Nn \l__used_seq {##1}
+          }
+      }
+    }{
+      % normal pool: check lower ≤ value ≤ upper
+      \int_compare:nNnTF
+        { ##1 } < { \l__lower_bnd }
+        { } % out of range - skip
+        {
+          \int_compare:nNnTF { ##1 } > { \l__upper_bnd }{
+            % out of range - skip
+          }{
+            \seq_put_right:Nn \l__used_seq {##1}
+          }
+        }
+    }
+  }
+
+  % overflow check (only meaningful without replacement)
+  \IfBooleanT {#1}{
+    \tl_if_eq:nnTF {#2}{nz}
+      { \int_set:Nn \l__pool_size_int { 2 * ( \l__upper_bnd - \l__lower_bnd + 1 ) } }
+      { \int_set:Nn \l__pool_size_int {       \l__upper_bnd - \l__lower_bnd + 1   } }
+    % Subtract the number of values being skipped
+    \int_sub:Nn \l__pool_size_int { \seq_count:N \l__used_seq }
+    % Compare against the number of values requested
+    \int_compare:nNnT { \clist_count:n {#5} } > { \l__pool_size_int }{
+      \msg_fatal:nnxxx { randInts } { too-many }
+        { \int_use:N \l__pool_size_int }
+        { \clist_count:n {#5} }
+        { \tl_if_eq:nnTF {#2}{nz} {nz~} {} #3 .. #4 }
+    }
+  }
+
+  %generate random integers
+  \clist_map_inline:nn {#5}{
+    \bool_set_false:N \l__pick_found_bool
+    \bool_until_do:Nn \l__pick_found_bool{
+      \tl_if_eq:nnTF {#2}{nz}{
+        \tl_set:Nx \l__my_pick_tl{
+          \fp_eval:n{
+            \int_rand:nn {1}{2} == 1
+              ? \int_rand:nn {\l__lower_bnd}{\l__upper_bnd} * #6
+              : -\int_rand:nn {\l__lower_bnd}{\l__upper_bnd} * #6
+            }
+          }
+        }{
+          \tl_set:Nx \l__my_pick_tl
+            { \fp_eval:n { \int_rand:nn {\l__lower_bnd}{\l__upper_bnd} * #6 } }
+        }
+      % Accept the pick only if it's not in the exclusion list
+      \seq_if_in:NVF \l__used_seq \l__my_pick_tl { \bool_set_true:N \l__pick_found_bool }
+    }
+
+    %Add value generated to used sequence if done w/o replacement
+    \IfBooleanT {#1}{ \seq_put_right:NV \l__used_seq \l__my_pick_tl }
+    %Globally store value generated
+    \cs_gset:cpx {##1}{ \tl_use:N \l__my_pick_tl }
+  }
+}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\bool_new:N \l_isprime_bool
+\int_new:N \l_trial_int
+
+\NewDocumentCommand \IfPrime { m m m } {
+  % #1 = number to test, #2 = true code, #3 = false code
+  \bool_set_true:N \l_isprime_bool
+
+  \int_compare:nNnT { #1 } < { 2 } { \bool_set_false:N \l_isprime_bool }
+
+  \int_if_even:nT { #1 } {
+    \int_compare:nNnT { #1 } > { 2 } { \bool_set_false:N \l_isprime_bool }
+  }
+
+  % Trial division by odd numbers from 3 up to floor(sqrt(#1))
+  \int_set:Nn \l_trial_int { 3 }
+  \bool_while_do:nn
+    {
+      \l_isprime_bool
+      &&
+      \int_compare_p:n { \l_trial_int * \l_trial_int <= #1 }
+    }
+    {
+      \int_compare:nNnT { \int_mod:nn{#1}{\l_trial_int} } = { 0 }
+        { \bool_set_false:N \l_isprime_bool }
+      \int_add:Nn \l_trial_int { 2 }
+    }
+
+  \bool_if:NTF \l_isprime_bool { #2 } { #3 }
+}
+
+\int_new:N \l_candidate_int
+
+\NewDocumentCommand \RandPrime { m m m } {
+  % #1 control sequence, #2 = lower bound, #3 = upper bound
+  % Result stored in \l_candidate_int (and printed)
+  \int_if_exist:NF #1 { \int_new:N #1 }
+  \bool_set_false:N \l_isprime_bool
+  \bool_until_do:Nn \l_isprime_bool {
+    \int_set:Nn #1 { \int_rand:nn{#2}{#3} }
+    \IfPrime{ #1 }
+      { \bool_set_true:N \l_isprime_bool }
+      {}
+  }
+}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+%TODO: Add optional argument for separtors when printing sequence
+\NewDocumentCommand{\ShuffleList}{m}{
+  % Build a sequence from the input list
+  \seq_clear:N \l_shuffle_seq
+  \clist_map_inline:nn {#1} {
+    \seq_put_right:Nn \l_shuffle_seq {##1}
+  }
+  % Shuffle sequence
+  \seq_gshuffle:N \l_shuffle_seq
+
+  \seq_use:Nnnn \l_shuffle_seq {}{}{}
+}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% Creates and sorts sequences
+\cs_new_protected:Npn \__sortintseq_add:Nn #1 #2{
+    \seq_gclear:N \g__sortintseq_tmp_seq
+    \clist_map_inline:nn { #2 }
+      { \seq_gput_right:No \g__sortintseq_tmp_seq { ##1 } }
+    \seq_gsort:Nn \g__sortintseq_tmp_seq {
+      \int_compare:nNnTF { ##1 } > { ##2 }
+        { \sort_return_swapped: }
+        { \sort_return_same: }
+    }
+    \cs_gset_eq:NN #1 \g__sortintseq_tmp_seq  % assign result to user's variable
+  }
+
+\NewDocumentCommand \SortIntSeq { mm }{
+    \__sortintseq_add:Nn #1 { #2 }
+}
+%Print a sequence
+\NewDocumentCommand \PrintSeq { m }{
+    \seq_use:Nn #1 { ,~ }
+}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\NewDocumentCommand \printIfTrue { m m }{
+  \ifnum #1 #2 \fi
+  }
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\NewDocumentCommand \printIfFalse { m m }{
+  \ifnum #1 \else #2 \fi
+  }
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\NewDocumentCommand \defGCD { m m m }{
+  \int_if_exist:NF #1 { \int_new:N #1 }
+  \int_gset:Nn #1 { \int_gcd:nn { #2 }{ #3 }}
+}
+
+\cs_new:Npn \int_gcd:nn #1 #2
+  {
+    \int_eval:n
+      {
+        \int_compare:nTF { #2 = 0 }
+          { #1 }
+          { \int_gcd:nn { #2 } { \int_mod:nn {#1} {#2} } }
+      }
+  }
+
+\NewDocumentCommand \defLCM { m m m }{
+  \int_if_exist:NF #1 { \int_new:N #1 }
+  \int_gset:Nn #1 { \int_lcm:nn #2 #3 }
+}
+
+\cs_new:Npn \int_lcm:nn #1 #2
+  {
+    \int_eval:n { ( abs(#1) / \int_gcd:nn {#1} {#2} ) * abs(#2) }
+  }
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% Translates 1,...,26 to corresponding capital letter
+%TODO: Use \int_to_alpha:n
+\NewDocumentCommand \numToLetter { m }{
+  % \pgfmathparse{int(65 + #1 - 1)}\expandafter\char\pgfmathresult
+  \int_to_Alph:n { #1 }
+}
+
+\NewDocumentCommand \numToletter { m }{
+  \int_to_alph:n { #1 }
+}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% Translates letters to numbers
+%TODO: Use \int_from_alph:n
+\NewDocumentCommand \letterToNum { m m }{
+  \pgfmathparse{int("`#2"-64)}
+  \pgfmathsetmacro{#1}{\pgfmathresult}
+}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\bool_new:N \l_exam_print_sign_bool
+\bool_new:N \l_exam_signonly_units_bool
+% \printCoeff * [signs] {<coeff>}
+%   star: suppress leading '+'
+%   [signs]: for ±1, print just the sign; otherwise normal numbers
+\NewDocumentCommand \printCoeff { s O{} m D<>{}}{
+  \exam_print_coeff:nnn {#1} {#2} {#3} {#4}
+}
+
+\cs_new_protected:Npn \exam_print_coeff:nnn #1 #2 #3 #4
+  {
+    % Evaluate coefficient once via pgf
+    % TODO Replace pgfmathparse with xparse
+    % \pgfmathparse{#3}
+    % \tl_set:Nx \l_tmpa_tl { \pgfmathresult }  % textual form for pgf printer
+    \tl_set:Nx \l_tmpa_tl { \fp_eval:n { #3 } } % textual form for pgf printer
+    \fp_set:Nn \l_tmpa_fp { \l_tmpa_tl }        % numeric form for comparisons
+
+    % Star: default signed; star => suppress leading '+'
+    \bool_set_true:N \l_exam_print_sign_bool
+    \bool_if:nT {#1} { \bool_set_false:N \l_exam_print_sign_bool }
+
+    % Optional keyword: [signs] (case-insensitive; spaces ignored if present)
+    \bool_set_false:N \l_exam_signonly_units_bool
+    \str_if_eq:eeTF
+      { \tl_lower_case:n { \tl_trim_spaces:n {#2} } }
+      { signs }
+      { \bool_set_true:N \l_exam_signonly_units_bool }
+      { }
+
+    % 0 -> print nothing
+    \fp_compare:nTF { \l_tmpa_fp == 0 }
+      { \ensuremath{} }
+      {
+        % -1
+        \fp_compare:nTF { \l_tmpa_fp == -1 }
+          {
+            \bool_if:NTF \l_exam_signonly_units_bool {
+              \ensuremath{-} } { \ensuremath{-1} }
+          }
+          {
+            % +1
+            \fp_compare:nTF { \l_tmpa_fp == 1 }
+              {
+                \bool_if:NTF \l_exam_signonly_units_bool
+                  {  \bool_if:NTF \l_exam_print_sign_bool { % '+' or empty
+                    \ensuremath{+} } { \ensuremath{} }
+                  }{ \bool_if:NTF \l_exam_print_sign_bool {
+                    \ensuremath{+1} } { \ensuremath{1} } }
+              }{
+                % general numeric case
+                \group_begin:
+                  \bool_if:NTF \l_exam_print_sign_bool
+                    {
+                      \ensuremath{
+                        \num[group-separator={,}, explicit-sign=+]{
+                          \fp_format:nn { round(\l_tmpa_tl, \numDecPlaces) }{ #4 }
+                        }
+                      }
+                    }{
+                      \ensuremath{
+                        \num[group-separator={,}]{
+                          \fp_format:nn { round(\l_tmpa_tl, \numDecPlaces) }{ #4 }
+                        }
+                      }
+                    }
+                \group_end:
+              }
+          }
+      }
+  }
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\NewDocumentCommand \printsigned { m } {
+  \fp_compare:nTF { #1 >= 0 }
+    { + \fp_eval:n { #1 } }
+    {   \fp_eval:n { #1 } }
+}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\NewDocumentCommand{\signOnly}{m}{%
+  \printCoeff[signs]{\fp_sign:n { #1 } }
+}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\NewExpandableDocumentCommand{\printFrac}{O{}mm}{%
+  {%
+    %#1: Optional string to trigger display style
+    %#2: numerator
+    %#3: denominator
+    %# Pretty prints the fraction #2/#3
+    \str_if_eq:nnT{#1}{d}{\displaystyle}
+    \xintTeXsignedFrac{%
+      \xintPIrr{\fpeval{#2}/\fpeval{#3}}
+    }
+  }
+}
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% Error message for unsupported relations
+\msg_new:nnn {exam/signed-ineq}{unknown-relation}
+  { The~relation~'#1'~is~not~supported.~Use~<,>,\string\leq,\string\geq. }
+
+% Internal: throw the error
+\cs_new_protected:Npn \exam_signed_ineq_error:n #1
+  { \msg_error:nnn {exam/signed-ineq}{unknown-relation}{#1} }
+
+% Internal: swap the relation (flip inequality)
+\cs_new:Npn \exam_signed_ineq_swap:n #1
+  {
+    \tl_if_eq:nnTF {#1}{\leq}{\geq}{
+    \tl_if_eq:nnTF {#1}{\geq}{\leq}{
+    \tl_if_eq:nnTF {#1}{<}{>}{
+    \tl_if_eq:nnTF {#1}{>}{<}{
+      \exam_signed_ineq_error:n {#1}
+    }}}}
+  }
+
+% Core: choose swapped or original relation based on the sign of the number
+% Uses floating-point comparison so it works for integers and reals.
+\cs_new_protected:Npn \exam_signed_ineq:nn #1#2
+  {
+    \fp_compare:nTF { (#1) < 0 }
+      { \exam_signed_ineq_swap:n {#2} }
+      { #2 }
+  }
+
+% Swap #1 (\geq,\leq,<,>) based on sign of #1
+% \signedIneq{<number>}{<relation>}
+\NewDocumentCommand{\signedIneq}{ m m }
+  { \exam_signed_ineq:nn {\fpeval{#1}}{#2} }
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+% Scratch variables
+\int_zero_new:N \l__bin_len_int
+\int_zero_new:N \l__bin_mod_int
+\int_zero_new:N \l__bin_pad_int
+\tl_new:N       \l__bin_tl
+
+% Pad a *binary string* to the next multiple of 4 (nibble)
+\cs_new:Npn \bin_pad_to_nibble:n #1
+  {
+    % IMPORTANT: expand the input (#1) so macros like \pgfmathresult are resolved
+    \tl_set:Nx \l__bin_tl { #1 }
+
+    % Sanitize: trim edges and remove internal spaces
+    \tl_trim_spaces:N \l__bin_tl
+    \tl_remove_all:Nn \l__bin_tl { \c_space_token }
+
+    % Count and compute padding
+    \int_set:Nn \l__bin_len_int { \tl_count:N \l__bin_tl }
+    \int_set:Nn \l__bin_mod_int { \int_mod:nn { \l__bin_len_int } { 4 } }
+
+    \int_compare:nNnT { \l__bin_mod_int } > { 0 }
+      {
+        \int_set:Nn \l__bin_pad_int { \int_eval:n { 4 - \l__bin_mod_int } }
+        \int_step_inline:nn { \l__bin_pad_int }
+          { \tl_put_left:Nn \l__bin_tl { 0 } }
+      }
+
+    % Output
+    \tl_use:N \l__bin_tl
+  }
+
+% Decimal -> binary -> pad
+\cs_new:Npn \bin_of_num_pad_to_nibble:n #1
+  {
+    % \pgfmathparse{bin(#1)}%
+    % \bin_pad_to_nibble:n { \pgfmathresult }
+    \bin_pad_to_nibble:n { \int_from_bin:n { #1 } }
+  }
+
+% User-facing wrappers
+\NewDocumentCommand \binpadnibble { m }        { \bin_pad_to_nibble:n { #1 } }
+\NewDocumentCommand \binpadnibblefromnum { m } { \bin_of_num_pad_to_nibble:n { #1 } }
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+% Internal state (unchanged)
+\bool_new:N \l_exam_first_bool
+\int_new:N  \l_exam_i_int
+\int_new:N  \l_exam_start_int
+\int_new:N  \l_exam_stop_int
+\int_new:N  \l_exam_step_int
+
+% 1) Numeric range: \myRange{start}{stop}{step}
+\NewDocumentCommand{\myRange}{mmm}
+ { \exam_myrange_numbers_nomathrel:nnn {#1}{#2}{#3} }
+
+\cs_new_protected:Npn \exam_myrange_numbers_nomathrel:nnn #1#2#3
+ {
+   \int_set:Nn \l_exam_start_int {#1}
+   \int_set:Nn \l_exam_stop_int  {#2}
+   \int_set:Nn \l_exam_step_int  {#3}
+   \bool_set_true:N \l_exam_first_bool
+
+   % If step = 0, do nothing
+   \int_if_zero:nTF { \l_exam_step_int } { }
+     {
+       % Let the stepper handle direction and stopping
+       \int_step_inline:nnnn { \l_exam_start_int } { \l_exam_step_int } { \l_exam_stop_int }
+         {
+           \bool_if:NF \l_exam_first_bool { , }
+           \int_to_arabic:n { ##1 }
+           \bool_set_false:N \l_exam_first_bool
+         }
+     }
+ }
+
+% 2) Capital letters: \myLetters[<step>]{<StartLetter>}{<StopLetter>}
+\NewDocumentCommand{\myLetters}{O{1}mm}
+ { \exam_myrange_letters_nomathrel:nnn {#1}{#2}{#3} }
+
+\cs_new_protected:Npn \exam_myrange_letters_nomathrel:nnn #1#2#3
+ {
+   \int_set:Nn \l_exam_step_int  {#1}
+   \int_set:Nn \l_exam_start_int {`#2}  % ASCII code
+   \int_set:Nn \l_exam_stop_int  {`#3}
+   \bool_set_true:N \l_exam_first_bool
+
+   \int_if_zero:nTF { \l_exam_step_int } { }
+     {
+       \int_step_inline:nnnn { \l_exam_start_int } { \l_exam_step_int } { \l_exam_stop_int }
+         {
+           \bool_if:NF \l_exam_first_bool { , }
+           \char_generate:nn { ##1 } {12}
+           \bool_set_false:N \l_exam_first_bool
+         }
+     }
+ }
+
+\NewDocumentCommand{\myLettersNum}{O{1}mm}
+ {
+   \exam_myrange_letters_num:nnn {#1}{#2}{#3}
+ }
+
+\cs_new_protected:Npn \exam_myrange_letters_num:nnn #1#2#3
+ {
+   \int_set:Nn \l_exam_step_int  {#1}
+   % Convert alphabetical index to ASCII code: 1→65, 2→66, ...
+   \int_set:Nn \l_exam_start_int { 64 + #2 }
+   \int_set:Nn \l_exam_stop_int  { 64 + #3 }
+   \bool_set_true:N \l_exam_first_bool
+
+   % Do nothing if step = 0
+   \int_if_zero:nTF { \l_exam_step_int } { }
+     {
+       \int_step_inline:nnnn { \l_exam_start_int } { \l_exam_step_int } { \l_exam_stop_int }
+         {
+           \bool_if:NF \l_exam_first_bool { , }
+           \char_generate:nn { ##1 } {12}
+           \bool_set_false:N \l_exam_first_bool
+         }
+     }
+ }
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% Set random seed based on year, semester, and version
+% e.g. VD in spring 2026 corresponds to 1326
+% year:           26 : \int_mod:nn { \year }{ 100 }
+% exam version   300 : 100 * ( \verNum - 1 )
+% semester      1000 : \int_eval:n { \month * 100 + \day
+
+\int_new:N \l__exam_year_two_int
+\int_new:N \l__exam_md_int
+\int_new:N \l__exam_sem_offset_int
+\int_new:N \l__exam_seed_int
+
+% two-digit year
+\int_set:Nn \l__exam_year_two_int { \int_mod:nn { \year } { 100 } }
+
+% month-day as MMDD integer (e.g. May 14 -> 514)
+\int_set:Nn \l__exam_md_int { \int_eval:n { \month * 100 + \day } }
+
+% semester-based offset: before May 15 -> 1000, before Jun 25 -> 2000,
+% before Aug 15 -> 3000, otherwise 4000
+\int_set:Nn \l__exam_sem_offset_int { 4000 }
+\int_compare:nNnTF { \l__exam_md_int } < { 515 }
+  { \int_set:Nn \l__exam_sem_offset_int { 1000 } }          %spring
+  {
+    \int_compare:nNnTF { \l__exam_md_int } < { 625 }
+      { \int_set:Nn \l__exam_sem_offset_int { 2000 } }      %summer I
+      {
+        \int_compare:nNnTF { \l__exam_md_int } < { 815 }
+          { \int_set:Nn \l__exam_sem_offset_int { 3000 } }  %summer II
+          { \int_set:Nn \l__exam_sem_offset_int { 4000 } }  %fall
+      }
+  }
+
+% base seed = semester offset + two-digit year
+\int_set:Nn \l__exam_seed_int { \l__exam_sem_offset_int + \l__exam_year_two_int }
+
+% if a `\version` macro exists, convert to numeric and offset by 100*(ver-1)
+\cs_if_exist:NTF \version
+  {
+    \letterToNum{\verNum}{\version}
+    \int_set:Nn \l__exam_seed_int { \int_eval:n { \l__exam_seed_int + 100 * ( \verNum - 1 ) } }
+  }
+  { }
+
+% Set global random seed (query with \sys_rand_seed:
+\sys_gset_rand_seed:n { \int_use:N \l__exam_seed_int }
+\ExplSyntaxOff%
